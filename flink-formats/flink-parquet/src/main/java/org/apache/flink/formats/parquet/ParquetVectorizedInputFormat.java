@@ -361,7 +361,7 @@ public abstract class ParquetVectorizedInputFormat<T, SplitT extends FileSourceS
          * yields zero rows. Projecting only nonexistent fields is unusual; users that need this
          * behavior should include at least one column known to exist in the file.
          */
-        private boolean advanceHardwoodBatch() {
+        private boolean advanceHardwoodBatch() throws IOException {
             hardwoodBatchOffset = 0;
             hardwoodBatchSize = 0;
             hasHardwoodBatch = false;
