@@ -249,17 +249,27 @@ public final class HardwoodColumnVectorFiller {
         applyNullsToDst(vector, nulls, count, offset);
     }
 
+    /**
+     * Points the vector at Hardwood's value buffer instead of copying each value into the vector's
+     * own: {@link HeapBytesVector} reads a value through its {@code start} and {@code length},
+     * which map directly onto Hardwood's per-value byte ranges, and Hardwood hands out a fresh
+     * buffer per batch. Every batch of a vector must be filled here, never through {@code
+     * appendBytes}: once {@code buffer} is replaced, the vector's private capacity no longer
+     * describes it.
+     */
     private static void fillBytesVector(
             ColumnReader reader, HeapBytesVector vector, int count, int offset, Validity nulls) {
-        byte[] buffer = reader.getBinaryValues();
-        int[] offsets = reader.getBinaryOffsets();
+        int[] starts = reader.getBinaryStarts();
+        int[] ends = reader.getBinaryEnds();
+        vector.buffer = reader.getBinaryValues();
+        boolean anyNull = nulls.hasNulls();
         for (int i = 0; i < count; i++) {
             int srcIdx = offset + i;
-            if (nulls.isNull(srcIdx)) {
+            if (anyNull && nulls.isNull(srcIdx)) {
                 vector.setNullAt(i);
             } else {
-                int start = offsets[srcIdx];
-                vector.appendBytes(i, buffer, start, offsets[srcIdx + 1] - start);
+                vector.start[i] = starts[srcIdx];
+                vector.length[i] = ends[srcIdx] - starts[srcIdx];
             }
         }
     }
@@ -275,14 +285,14 @@ public final class HardwoodColumnVectorFiller {
 
         if (encoding.physicalType() == PhysicalType.INT96) {
             byte[] buffer = reader.getBinaryValues();
-            int[] offsets = reader.getBinaryOffsets();
+            int[] starts = reader.getBinaryStarts();
             for (int i = 0; i < count; i++) {
                 int srcIdx = offset + i;
                 if (nulls.isNull(srcIdx)) {
                     vector.setNullAt(i);
                 } else {
                     vector.setTimestamp(
-                            i, int96ToTimestamp(buffer, offsets[srcIdx], isUtcTimestamp));
+                            i, int96ToTimestamp(buffer, starts[srcIdx], isUtcTimestamp));
                 }
             }
             return;
