@@ -35,6 +35,7 @@ import org.apache.flink.table.types.logical.LogicalType;
 
 import dev.hardwood.Validity;
 import dev.hardwood.metadata.PhysicalType;
+import dev.hardwood.reader.BinaryValues;
 import dev.hardwood.reader.ColumnReader;
 import dev.hardwood.schema.ColumnSchema;
 
@@ -250,26 +251,20 @@ public final class HardwoodColumnVectorFiller {
     }
 
     /**
-     * Points the vector at Hardwood's value buffer instead of copying each value into the vector's
-     * own: {@link HeapBytesVector} reads a value through its {@code start} and {@code length},
-     * which map directly onto Hardwood's per-value byte ranges, and Hardwood hands out a fresh
-     * buffer per batch. Every batch of a vector must be filled here, never through {@code
-     * appendBytes}: once {@code buffer} is replaced, the vector's private capacity no longer
-     * describes it.
+     * Copies each value into the vector's own buffer. Hardwood's {@link BinaryValues} hands out a
+     * value as a window into an array of its choosing, which need not be one array per batch.
      */
     private static void fillBytesVector(
             ColumnReader reader, HeapBytesVector vector, int count, int offset, Validity nulls) {
-        int[] starts = reader.getBinaryStarts();
-        int[] ends = reader.getBinaryEnds();
-        vector.buffer = reader.getBinaryValues();
+        BinaryValues values = reader.getBinaryValues();
         boolean anyNull = nulls.hasNulls();
         for (int i = 0; i < count; i++) {
             int srcIdx = offset + i;
             if (anyNull && nulls.isNull(srcIdx)) {
                 vector.setNullAt(i);
             } else {
-                vector.start[i] = starts[srcIdx];
-                vector.length[i] = ends[srcIdx] - starts[srcIdx];
+                int start = values.start(srcIdx);
+                vector.appendBytes(i, values.buffer(srcIdx), start, values.end(srcIdx) - start);
             }
         }
     }
@@ -284,15 +279,16 @@ public final class HardwoodColumnVectorFiller {
             LeafEncoding encoding) {
 
         if (encoding.physicalType() == PhysicalType.INT96) {
-            byte[] buffer = reader.getBinaryValues();
-            int[] starts = reader.getBinaryStarts();
+            BinaryValues values = reader.getBinaryValues();
             for (int i = 0; i < count; i++) {
                 int srcIdx = offset + i;
                 if (nulls.isNull(srcIdx)) {
                     vector.setNullAt(i);
                 } else {
                     vector.setTimestamp(
-                            i, int96ToTimestamp(buffer, starts[srcIdx], isUtcTimestamp));
+                            i,
+                            int96ToTimestamp(
+                                    values.buffer(srcIdx), values.start(srcIdx), isUtcTimestamp));
                 }
             }
             return;
